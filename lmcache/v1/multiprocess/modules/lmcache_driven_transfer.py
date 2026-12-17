@@ -728,11 +728,19 @@ class LMCacheDrivenTransferModule(DiscoverableModule, InstanceLivenessTarget):
             )
             event_backend.wait_event(producer_event, cache_context.stream)
             import_token = cache_context.hold_imported_event(producer_event)
-            submit_callback_to_stream(
+            if not submit_callback_to_stream(
                 cache_context.cupy_stream,
                 "release_imported_event",
                 (instance_id, import_token),
-            )
+            ):
+                # The host callback was rejected by the runtime (e.g. a
+                # cross-context stream error on Ascend NPU), so the
+                # stream-ordered release will never run. Releasing inline
+                # is safe here: the wait is already enqueued on the stream
+                # and this Python reference is all that keeps the import
+                # alive — dropping it lets the destructor reclaim the
+                # driver event id instead of leaking it per transfer.
+                cache_context.release_imported_event(import_token)
 
             # CPU-synchronous sentinel: a GPU store is about to be enqueued.
             # Must be published via publish() (not publish_on_stream) so the
@@ -1038,11 +1046,19 @@ class LMCacheDrivenTransferModule(DiscoverableModule, InstanceLivenessTarget):
             )
             event_backend.wait_event(producer_event, cache_context.stream)
             import_token = cache_context.hold_imported_event(producer_event)
-            submit_callback_to_stream(
+            if not submit_callback_to_stream(
                 cache_context.cupy_stream,
                 "release_imported_event",
                 (instance_id, import_token),
-            )
+            ):
+                # The host callback was rejected by the runtime (e.g. a
+                # cross-context stream error on Ascend NPU), so the
+                # stream-ordered release will never run. Releasing inline
+                # is safe here: the wait is already enqueued on the stream
+                # and this Python reference is all that keeps the import
+                # alive — dropping it lets the destructor reclaim the
+                # driver event id instead of leaking it per transfer.
+                cache_context.release_imported_event(import_token)
 
             # Per object group, the prefetch only locked the in-window suffix
             # (the last ``num_chunks_in_sw`` chunks; the whole prefix for full

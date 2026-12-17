@@ -39,8 +39,11 @@ private:
   std::vector<std::unique_ptr<PendingCompletion>> buffer_;
 };
 
-// Schedule a completion record. Called WITHOUT the GIL.
-void record_completion_on_stream(int64_t stream_ptr, const std::string &kind,
+// Schedule a completion record. Called WITHOUT the GIL. Returns true when
+// the callback was enqueued on the stream (or run inline for the null
+// stream); false when the runtime rejected the launch and the record was
+// dropped — callers must fall back to a synchronous completion.
+bool record_completion_on_stream(int64_t stream_ptr, const std::string &kind,
                                  std::string payload);
 
 using CompletionDrainResult = std::vector<std::pair<std::string, std::string>>;

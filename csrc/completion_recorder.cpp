@@ -31,7 +31,7 @@ static void completion_host_callback(void *data) {
   CompletionRecorder::instance().push(std::move(completion));
 }
 
-void record_completion_on_stream(int64_t stream_ptr, const std::string &kind,
+bool record_completion_on_stream(int64_t stream_ptr, const std::string &kind,
                                  std::string payload) {
   auto completion = std::make_unique<PendingCompletion>(
       PendingCompletion{kind, std::move(payload)});
@@ -39,17 +39,22 @@ void record_completion_on_stream(int64_t stream_ptr, const std::string &kind,
     // Null stream: no stream dependency — run the callback inline so the
     // record lands in the buffer immediately.
     completion_host_callback(completion.release());
-    return;
+    return true;
   }
   auto stream = reinterpret_cast<lmcache_completion_stream_t>(
       static_cast<uintptr_t>(stream_ptr));
   // Pass ownership through the runtime as a raw pointer; the host callback
-  // re-adopts it. Reclaim if the launch itself fails.
+  // re-adopts it. Reclaim if the launch itself fails and report the loss so
+  // callers can fall back to a synchronous completion instead of leaking
+  // the resource the record was meant to release (e.g. an imported worker
+  // event whose driver id would otherwise never be reclaimed).
   PendingCompletion *raw = completion.release();
   auto err = aclrtLaunchHostFunc(stream, completion_host_callback, raw);
   if (err != ACL_SUCCESS) {
     delete raw;
+    return false;
   }
+  return true;
 }
 
 CompletionDrainResult drain_recorded_completions() {
